@@ -1,6 +1,7 @@
 'use strict';
 
 const RedisSMQ = require('rsmq')
+const { fetchAttachment } = require('./attachmentFetch');
 
 const name = 'proudElastic';
 
@@ -61,7 +62,7 @@ function getEncodedDoc(url) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 60_000);
 
-  return fetch(url, { signal: controller.signal })
+  return fetchAttachment(url, { signal: controller.signal })
     .then((res) => {
       if (!res.ok) {
         controller.abort();
@@ -158,7 +159,7 @@ function attachEncodedDocs(task, indexed) {
         }
 
         // Get encoded
-        console.log('Fetching and encoding: ' + attachment);
+        console.log('Fetching and encoding: ' + sanitizeForLog(attachment));
         return getEncodedDoc(attachment)
           .then(({ encoded, bytes }) => {
             console.log('Encode success: ' + attachment);
@@ -168,7 +169,7 @@ function attachEncodedDocs(task, indexed) {
             budgetRemaining -= bytes;
           })
           .catch((error) => {
-            console.log(`Dropping attachment ${attachment}: ${error && error.message || error}`);
+            console.log(`Dropping attachment ${sanitizeForLog(attachment)}: ${sanitizeForLog(String(error && error.message || error))}`);
             attachments[index] = null;
           })
           .then(() => runSequential(index + 1));

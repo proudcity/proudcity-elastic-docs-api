@@ -72,7 +72,6 @@ app.use(cors({
 }));
 
 app.use(bodyParser.urlencoded({ extended: true })); // for parsing application/x-www-form-urlencoded
-app.use(bodyParser.json()); // for parsing application/json
 
 // Test home route
 app.get('/', function(req, res) {
@@ -80,17 +79,19 @@ app.get('/', function(req, res) {
 });
 
 // Init http
-const httpServer = http.createServer(app);
-httpServer.listen(config.port);
+if (require.main === module) {
+  const httpServer = http.createServer(app);
+  httpServer.listen(config.port);
 
-// Init https
-if(process.env.SSL_KEY && process.env.SSL_CRT) {
-  const credentials = {
-    key: process.env.SSL_KEY, 
-    cert: process.env.SSL_CRT
-  };
-  const httpsServer = https.createServer(credentials, app);
-  httpsServer.listen(config.https_port);
+  // Init https
+  if(process.env.SSL_KEY && process.env.SSL_CRT) {
+    const credentials = {
+      key: process.env.SSL_KEY,
+      cert: process.env.SSL_CRT
+    };
+    const httpsServer = https.createServer(credentials, app);
+    httpsServer.listen(config.https_port);
+  }
 }
 
 const indexAttach = require('./indexAttach');
@@ -98,6 +99,8 @@ const indexAttach = require('./indexAttach');
 // PCD269: auth-required attachment indexing. The previous unauthenticated
 // /send-attachments route was removed in phase E.2 after the soak window
 // confirmed every active caller had migrated.
-app.post('/send-attachments-auth', routeAuth, indexAttach);
+// The JSON parser sits after routeAuth so unauthenticated callers can't make
+// the pod buffer a large body (PCD434).
+app.post('/send-attachments-auth', routeAuth, bodyParser.json({ limit: config.maxJsonBody }), indexAttach);
 
 module.exports = app;
