@@ -46,7 +46,14 @@ test('block list covers expected ranges and IPv4-mapped IPv6', () => {
   for (const [addr, fam] of [['10.27.248.119', 'ipv4'], ['172.16.0.1', 'ipv4'], ['192.168.1.1', 'ipv4'], ['100.64.0.1', 'ipv4'], ['0.0.0.0', 'ipv4'], ['255.255.255.255', 'ipv4'], ['fe80::1', 'ipv6'], ['::ffff:10.0.0.1', 'ipv6'], ['64:ff9b::a00:1', 'ipv6']]) {
     assert.ok(list.check(addr, fam), addr);
   }
+  // Review 2026-11-03 (I2): IPv4-compatible, IPv4-translated, local-use NAT64,
+  // site-local, Teredo and discard.
+  for (const addr of ['::7f00:1', '::ffff:0:7f00:1', '64:ff9b:1::1', 'fec0::1', '2001::1', '100::1']) {
+    assert.ok(list.check(addr, 'ipv6'), addr);
+  }
   assert.ok(!list.check('93.184.216.34', 'ipv4'));
+  // GCS's real IPv6 space stays allowed.
+  assert.ok(!list.check('2607:f8b0:4005:80b::201b', 'ipv6'));
 });
 
 test('credentials, prefix confusion and path traversal are rejected', () => {
@@ -201,7 +208,7 @@ test('https to http redirect is rejected', async () => {
 
 test('online: PCD427 parity PDF downloads', { skip: !process.env.DOCSAPI_ONLINE_TESTS }, async () => {
   const { fetchAttachment } = require('../attachmentFetch');
-  const url = process.env.DOCSAPI_ONLINE_URL || GCS + 'parity.pdf';
+  const url = process.env.DOCSAPI_ONLINE_URL || GCS + 'beta/uploads/2021/08/Agenda-July-12-2021-final.pdf';
   const res = await fetchAttachment(url);
   assert.ok(res.ok, `status ${res.status}`);
   await res.body.cancel();

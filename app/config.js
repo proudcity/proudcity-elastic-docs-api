@@ -50,7 +50,10 @@ function parseAttachmentUrlPrefixes(raw) {
     const valid = url
       && (url.protocol === 'https:' || url.protocol === 'http:')
       && !url.username && !url.password && !url.search && !url.hash
-      && url.pathname.endsWith('/');
+      && url.pathname.endsWith('/')
+      // A bare origin would allow every path on the host (for GCS, every
+      // public bucket), so require at least one path segment.
+      && url.pathname !== '/';
     if (!valid) {
       console.warn(`Ignoring invalid ATTACHMENT_URL_PREFIXES entry "${entry.slice(0, 120)}"`);
       return;

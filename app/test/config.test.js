@@ -84,4 +84,7 @@ test('ATTACHMENT_URL_PREFIXES parsing edge cases', () => {
   // Normalization: default port and case.
   r = loadConfig({ ATTACHMENT_URL_PREFIXES: 'HTTPS://Storage.Googleapis.com:443/proudcity/' });
   assert.deepStrictEqual(r.config.attachmentUrlPrefixes, def);
+  // A bare origin would allow the whole host (every public GCS bucket).
+  r = loadConfig({ ATTACHMENT_URL_PREFIXES: 'https://storage.googleapis.com,https://storage.googleapis.com/' });
+  assert.deepStrictEqual(r.config.attachmentUrlPrefixes, def);
 });

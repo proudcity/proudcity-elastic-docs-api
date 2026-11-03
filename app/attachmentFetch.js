@@ -25,8 +25,11 @@ function buildBlockList() {
     ['224.0.0.0', 4], ['240.0.0.0', 4],
   ].forEach(([addr, prefix]) => list.addSubnet(addr, prefix, 'ipv4'));
   [
-    ['::', 128], ['::1', 128], ['fc00::', 7], ['fe80::', 10], ['ff00::', 8],
-    ['64:ff9b::', 96], ['2002::', 16], ['2001:db8::', 32],
+    // ::/96 covers ::, ::1 and IPv4-compatible (::a.b.c.d); ::ffff:0:0:0/96 is
+    // IPv4-translated. Also site-local, Teredo, discard and local-use NAT64.
+    ['::', 96], ['::1', 128], ['::ffff:0:0:0', 96], ['fc00::', 7], ['fe80::', 10],
+    ['fec0::', 10], ['ff00::', 8], ['100::', 64], ['2001::', 32],
+    ['64:ff9b::', 96], ['64:ff9b:1::', 48], ['2002::', 16], ['2001:db8::', 32],
   ].forEach(([addr, prefix]) => list.addSubnet(addr, prefix, 'ipv6'));
   return list;
 }

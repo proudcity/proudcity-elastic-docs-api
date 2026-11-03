@@ -147,13 +147,13 @@ function attachEncodedDocs(task, indexed) {
         // Already have this doc?
         const indexedData = getIndexedData(attachment);
         if (indexedData) {
-          console.log('Doc already exists in elastic: ' + attachment);
+          console.log('Doc already exists in elastic: ' + sanitizeForLog(attachment));
           attachments[index] = indexedData;
           return runSequential(index + 1);
         }
 
         if (budgetRemaining <= 0) {
-          console.log(`Dropping attachment ${attachment}: per-task download budget exhausted`);
+          console.log(`Dropping attachment ${sanitizeForLog(attachment)}: per-task download budget exhausted`);
           attachments[index] = null;
           return runSequential(index + 1);
         }
@@ -162,7 +162,7 @@ function attachEncodedDocs(task, indexed) {
         console.log('Fetching and encoding: ' + sanitizeForLog(attachment));
         return getEncodedDoc(attachment)
           .then(({ encoded, bytes }) => {
-            console.log('Encode success: ' + attachment);
+            console.log('Encode success: ' + sanitizeForLog(attachment));
             attachments[index] = { file: attachment, data: encoded };
             // Set flag
             newAttachment = true;

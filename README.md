@@ -34,7 +34,8 @@ Offline `node:test` suite. Set `DOCSAPI_ONLINE_TESTS=1` (and optionally
 Optional environment variables:
 
 - `ATTACHMENT_URL_PREFIXES`: comma-separated absolute URL prefixes that
-  attachments may be fetched from. Each must end in `/`. Default
+  attachments may be fetched from. Each must end in `/` and include at least
+  one path segment (a bare origin is rejected). Default
   `https://storage.googleapis.com/proudcity/`. Invalid entries are skipped
   with a warning; if none are valid the default is used. Redirects are
   re-validated on every hop (max 5).
