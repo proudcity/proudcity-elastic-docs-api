@@ -73,7 +73,7 @@ test('REDIS_TIMEOUT_MS accepts a positive integer', () => {
 });
 
 test('garbage REDIS_TIMEOUT_MS falls back to 3000 with a warning', () => {
-  for (const v of ['abc', '0']) {
+  for (const v of ['abc', '0', '1e4', '3000ms', '-5', '99', '60001', '99999999999']) {
     const { config, warnings } = loadConfig({ REDIS_TIMEOUT_MS: v });
     assert.strictEqual(config.redisTimeoutMs, 3000, v);
     assert.strictEqual(warnings.length, 1, v);

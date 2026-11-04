@@ -48,6 +48,10 @@ function createRedisQ() {
  * Rejects if the promise hasn't settled within ms. The redis client queues
  * commands offline while Redis is down and only gives up after connect_timeout
  * (1 hour by default), so callbacks can take that long to fire.
+ *
+ * A 503 after a timeout doesn't mean the message wasn't enqueued: the offline
+ * queue can still deliver it when Redis comes back. That's safe because the
+ * worker PUTs to a fixed <index>/_doc/<id>, so a duplicate just overwrites.
  */
 function withTimeout(promise, ms) {
   let timer;

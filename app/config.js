@@ -13,13 +13,17 @@ function parseMaxAttachmentBytes(raw) {
 }
 
 const DEFAULT_REDIS_TIMEOUT_MS = 3000;
+// Node resets timer delays above 2^31-1 ms to 1 ms, so keep this well inside.
+const MIN_REDIS_TIMEOUT_MS = 100;
+const MAX_REDIS_TIMEOUT_MS = 60000;
 
 function parseRedisTimeoutMs(raw) {
   if (raw === undefined) {
     return DEFAULT_REDIS_TIMEOUT_MS;
   }
-  const parsed = parseInt(raw, 10);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
+  const trimmed = String(raw).trim();
+  const parsed = /^\d+$/.test(trimmed) ? Number(trimmed) : NaN;
+  if (!Number.isFinite(parsed) || parsed < MIN_REDIS_TIMEOUT_MS || parsed > MAX_REDIS_TIMEOUT_MS) {
     console.warn(`Invalid REDIS_TIMEOUT_MS "${raw}", falling back to ${DEFAULT_REDIS_TIMEOUT_MS}`);
     return DEFAULT_REDIS_TIMEOUT_MS;
   }
