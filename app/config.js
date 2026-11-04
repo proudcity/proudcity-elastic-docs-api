@@ -12,6 +12,20 @@ function parseMaxAttachmentBytes(raw) {
   return parsed;
 }
 
+const DEFAULT_REDIS_TIMEOUT_MS = 3000;
+
+function parseRedisTimeoutMs(raw) {
+  if (raw === undefined) {
+    return DEFAULT_REDIS_TIMEOUT_MS;
+  }
+  const parsed = parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    console.warn(`Invalid REDIS_TIMEOUT_MS "${raw}", falling back to ${DEFAULT_REDIS_TIMEOUT_MS}`);
+    return DEFAULT_REDIS_TIMEOUT_MS;
+  }
+  return parsed;
+}
+
 const DEFAULT_MAX_JSON_BODY = '10mb';
 
 // Same validation idea as MAX_ATTACHMENT_BYTES: body-parser throws at
@@ -73,6 +87,7 @@ module.exports = {
   'redis': process.env.REDIS !== undefined ? process.env.REDIS : 'localhost',
   'redisport': process.env.REDISPORT !== undefined ? parseInt(process.env.REDISPORT) : 6379,
   'maxAttachmentBytes': parseMaxAttachmentBytes(process.env.MAX_ATTACHMENT_BYTES),
+  'redisTimeoutMs': parseRedisTimeoutMs(process.env.REDIS_TIMEOUT_MS),
   'maxJsonBody': parseMaxJsonBody(process.env.MAX_JSON_BODY),
   'attachmentUrlPrefixes': parseAttachmentUrlPrefixes(process.env.ATTACHMENT_URL_PREFIXES),
 }

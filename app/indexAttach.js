@@ -19,14 +19,22 @@ function createRedisQ() {
     rsmq.listQueues( function (err, queues) {
       if ( err ){
         console.error( err )
-        reject('Can\'t reach redis.... we\'re screwed');
+        reject(new Error('Can\'t reach redis: ' + (err && err.message || err)));
       }
       else if (!queues.length) {
         rsmq.createQueue({ qname: name, maxsize: -1 }, function (err, resp) {
-          if (resp===1) {
-            console.log('Queue created' + + queues.join( ',' ));
-            resolve();
+          if (err) {
+            // Another pod or an earlier call already created it.
+            if (err.name === 'queueExists') {
+              return resolve();
+            }
+            return reject(err);
           }
+          if (resp===1) {
+            console.log('Queue created: ' + name);
+            return resolve();
+          }
+          reject(new Error('Unexpected createQueue response: ' + resp));
         });
       } else {
         console.log('Active queues: ' + queues.join( ',' ) )
@@ -34,6 +42,19 @@ function createRedisQ() {
       }
     });
   });
+}
+
+/**
+ * Rejects if the promise hasn't settled within ms. The redis client queues
+ * commands offline while Redis is down and only gives up after connect_timeout
+ * (1 hour by default), so callbacks can take that long to fire.
+ */
+function withTimeout(promise, ms) {
+  let timer;
+  const timeout = new Promise((resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`Redis timeout after ${ms}ms`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
 /**
@@ -340,19 +361,8 @@ function processSending(json) {
  * Try to send, maybe create queue
  */
 function sendMessage(json) {
-  return new Promise((resolve, reject) => {
-    return processSending(json).then(() => {
-      resolve();
-    }).catch(() => {
-      // Nope maybe we don't have queue yet
-      return createRedisQ().then(() => {
-        // Try again
-        return processSending(json).then(() => {
-          resolve();
-        });
-      });
-    })
-  });
+  // Nope maybe we don't have queue yet
+  return processSending(json).catch(() => createRedisQ().then(() => processSending(json)));
 }
 
 // Legitimate shapes, derived from wp-proud-search-elastic:
@@ -391,12 +401,14 @@ const handleRequest = (req, res) => {
   }
 
   // Send message
-  sendMessage(payload).then(() => {
+  withTimeout(sendMessage(payload), config.redisTimeoutMs).then(() => {
     res.send();
-  }).catch(() => {
-    console.log('Failed to index: ' + sanitizeForLog(payload.path));
-    res.send();
+  }).catch((error) => {
+    console.log(`Failed to queue ${sanitizeForLog(payload.path)}: ${sanitizeForLog(String(error && error.message || error))}`);
+    res.status(503).send();
   });
 }
+
+handleRequest._internal = { rsmq, createRedisQ, sendMessage, withTimeout };
 
 module.exports = handleRequest

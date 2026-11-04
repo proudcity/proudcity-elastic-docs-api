@@ -7,7 +7,7 @@ const path = require('node:path');
 
 function loadConfig(env) {
   const saved = {};
-  for (const k of ['MAX_JSON_BODY', 'ATTACHMENT_URL_PREFIXES']) {
+  for (const k of ['MAX_JSON_BODY', 'ATTACHMENT_URL_PREFIXES', 'REDIS_TIMEOUT_MS']) {
     saved[k] = process.env[k];
     delete process.env[k];
   }
@@ -62,6 +62,22 @@ test('MAX_JSON_BODY=1kb makes a 2KB body return 413', async () => {
     cwd: path.join(__dirname, '..'), env: { ...process.env, MAX_JSON_BODY: '1kb' }, encoding: 'utf8', timeout: 15000,
   });
   assert.match(out.stdout, /STATUS 413/, out.stderr);
+});
+
+test('REDIS_TIMEOUT_MS defaults to 3000', () => {
+  assert.strictEqual(loadConfig({}).config.redisTimeoutMs, 3000);
+});
+
+test('REDIS_TIMEOUT_MS accepts a positive integer', () => {
+  assert.strictEqual(loadConfig({ REDIS_TIMEOUT_MS: '1500' }).config.redisTimeoutMs, 1500);
+});
+
+test('garbage REDIS_TIMEOUT_MS falls back to 3000 with a warning', () => {
+  for (const v of ['abc', '0']) {
+    const { config, warnings } = loadConfig({ REDIS_TIMEOUT_MS: v });
+    assert.strictEqual(config.redisTimeoutMs, 3000, v);
+    assert.strictEqual(warnings.length, 1, v);
+  }
 });
 
 test('ATTACHMENT_URL_PREFIXES defaults to the proudcity bucket', () => {
