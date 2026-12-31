@@ -7,7 +7,7 @@ const path = require('node:path');
 
 function loadConfig(env) {
   const saved = {};
-  for (const k of ['MAX_JSON_BODY', 'ATTACHMENT_URL_PREFIXES', 'REDIS_TIMEOUT_MS']) {
+  for (const k of ['MAX_JSON_BODY', 'ATTACHMENT_URL_PREFIXES', 'REDIS_TIMEOUT_MS', 'REDISPASSWORD']) {
     saved[k] = process.env[k];
     delete process.env[k];
   }
@@ -103,4 +103,22 @@ test('ATTACHMENT_URL_PREFIXES parsing edge cases', () => {
   // A bare origin would allow the whole host (every public GCS bucket).
   r = loadConfig({ ATTACHMENT_URL_PREFIXES: 'https://storage.googleapis.com,https://storage.googleapis.com/' });
   assert.deepStrictEqual(r.config.attachmentUrlPrefixes, def);
+});
+
+test('REDISPASSWORD is read into config.redispass', () => {
+  assert.strictEqual(loadConfig({}).config.redispass, undefined);
+  assert.strictEqual(loadConfig({ REDISPASSWORD: 'pw' }).config.redispass, 'pw');
+});
+
+test('RedisSMQ options carry a password only when one is set', () => {
+  process.env.API_AUTH_USER = 'tester';
+  process.env.API_AUTH_PASS = 'secret';
+  process.env.REDIS = '127.0.0.1';
+  process.env.REDISPORT = '1';
+  require('../app'); // sets global.config, which indexAttach reads
+  const { buildRedisOptions } = require('../indexAttach')._internal;
+  const base = { redis: 'h', redisport: 1 };
+  assert.ok(!('password' in buildRedisOptions(base)));
+  assert.ok(!('password' in buildRedisOptions({ ...base, redispass: '' })));
+  assert.strictEqual(buildRedisOptions({ ...base, redispass: 'pw' }).password, 'pw');
 });

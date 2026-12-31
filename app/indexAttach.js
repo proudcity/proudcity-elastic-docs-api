@@ -19,13 +19,23 @@ function redisRetryStrategy({ attempt }) {
   return Math.min(attempt * 500, 5000);
 }
 
-const rsmq = new RedisSMQ( {
-  host: config.redis,
-  port: config.redisport,
-  ns: name,
-  retry_strategy: redisRetryStrategy,
-  connect_timeout: REDIS_CONNECT_TIMEOUT_MS,
-} );
+// #366: the password is only passed when REDISPASSWORD is set (non-empty), so
+// the image can roll out before docsapiredis requires auth. Never log it.
+function buildRedisOptions(cfg) {
+  const options = {
+    host: cfg.redis,
+    port: cfg.redisport,
+    ns: name,
+    retry_strategy: redisRetryStrategy,
+    connect_timeout: REDIS_CONNECT_TIMEOUT_MS,
+  };
+  if (cfg.redispass) {
+    options.password = cfg.redispass;
+  }
+  return options;
+}
+
+const rsmq = new RedisSMQ(buildRedisOptions(config));
 
 // Backstop: if the client ends anyway, exit so Kubernetes restarts the pod
 // (same choice app.js makes for uncaught exceptions).
@@ -509,7 +519,7 @@ const handleRequest = (req, res) => {
 
 handleRequest._internal = {
   rsmq, createRedisQ, sendMessage, withTimeout, redactUrlForLog, sanitizeForLog,
-  redisRetryStrategy, REDIS_CONNECT_TIMEOUT_MS, MAX_INFLIGHT_SENDS, healthCheck,
+  buildRedisOptions, redisRetryStrategy, REDIS_CONNECT_TIMEOUT_MS, MAX_INFLIGHT_SENDS, healthCheck,
 };
 
 module.exports = handleRequest

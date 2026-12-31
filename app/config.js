@@ -89,6 +89,7 @@ module.exports = {
   'port': process.env.PORT !== undefined ? parseInt(process.env.PORT) : 8084,
   'elasticsearch': process.env.ELASTIC !== undefined ? `http://${process.env.ELASTIC}` : 'http://localhost',
   'redis': process.env.REDIS !== undefined ? process.env.REDIS : 'localhost',
+  'redispass': process.env.REDISPASSWORD,
   'redisport': process.env.REDISPORT !== undefined ? parseInt(process.env.REDISPORT) : 6379,
   'maxAttachmentBytes': parseMaxAttachmentBytes(process.env.MAX_ATTACHMENT_BYTES),
   'redisTimeoutMs': parseRedisTimeoutMs(process.env.REDIS_TIMEOUT_MS),
