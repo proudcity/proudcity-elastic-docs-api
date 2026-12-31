@@ -37,6 +37,29 @@ function buildRedisOptions(cfg) {
 
 const rsmq = new RedisSMQ(buildRedisOptions(config));
 
+// redis 3.1.2 attaches the failing command's arguments to reply errors
+// (err.args), which for a failed AUTH is [password], and rsmq's own error
+// listener prints the whole error object. Scrub args before any other
+// listener sees the error (#366).
+function scrubRedisError(err) {
+  if (!err || typeof err !== 'object') {
+    return;
+  }
+  delete err.args;
+  if (Array.isArray(err.errors)) {
+    err.errors.forEach(scrubRedisError);
+  }
+}
+rsmq.redis.prependListener('error', scrubRedisError);
+
+// Log only identifying fields of a Redis error, never the object itself.
+function logRedisError(err, logger = console.error) {
+  scrubRedisError(err);
+  const parts = ['name', 'code', 'command'].map((k) => err && err[k]).filter(Boolean);
+  const message = err && err.message || err;
+  logger('Redis error: ' + sanitizeForLog(parts.concat(String(message)).join(' '), 300));
+}
+
 // Backstop: if the client ends anyway, exit so Kubernetes restarts the pod
 // (same choice app.js makes for uncaught exceptions).
 rsmq.redis.on('error', (err) => {
@@ -65,7 +88,7 @@ function createRedisQ() {
   return new Promise((resolve, reject) => {
     rsmq.listQueues( function (err, queues) {
       if ( err ){
-        console.error( err )
+        logRedisError(err);
         reject(new Error('Can\'t reach redis: ' + (err && err.message || err)));
       }
       else if (!queues.length) {
@@ -366,7 +389,7 @@ function nextInQueue() {
     processing = true;
     rsmq.popMessage({ qname: name }, function (err, message) {
       if ( err ){
-        console.log(err);
+        logRedisError(err, console.log);
         processing = false;
         return
       }
@@ -400,7 +423,7 @@ function processSending(json) {
   return new Promise((resolve, reject) => {
     rsmq.sendMessage({qname: name, message: JSON.stringify(json), delay: (delay - 1) }, function (err, resp) {
         if ( err ) {
-          console.error( err )
+          logRedisError(err);
           return reject(err);
           // Encountered error, try creating index
         } 
@@ -519,7 +542,7 @@ const handleRequest = (req, res) => {
 
 handleRequest._internal = {
   rsmq, createRedisQ, sendMessage, withTimeout, redactUrlForLog, sanitizeForLog,
-  buildRedisOptions, redisRetryStrategy, REDIS_CONNECT_TIMEOUT_MS, MAX_INFLIGHT_SENDS, healthCheck,
+  buildRedisOptions, logRedisError, redisRetryStrategy, REDIS_CONNECT_TIMEOUT_MS, MAX_INFLIGHT_SENDS, healthCheck,
 };
 
 module.exports = handleRequest
