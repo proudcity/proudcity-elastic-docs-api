@@ -41,5 +41,8 @@ test('wrong credentials return 401, including wrong lengths (#328)', async (t) =
   assert.strictEqual(await status(port, basic('t:secret')), 401);
   assert.strictEqual(await status(port, basic('x'.repeat(5000) + ':secret')), 401);
   assert.strictEqual(await status(port, basic('tester:')), 401);
+  assert.strictEqual(await status(port, 'Basic !!!not-base64'), 401);
+  assert.strictEqual(await status(port, 'Bearer abc'), 401);
+  assert.strictEqual(await status(port, basic('nocolon')), 401);
   assert.strictEqual(await status(port, basic('tester:secret')), 400, 'right credentials reach the handler');
 });

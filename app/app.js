@@ -27,6 +27,7 @@ const express = require('express'),
       http = require('http'),
       crypto = require('crypto'),
       bodyParser = require('body-parser'),
+      // basic-auth 3 is ESM-only; require() of ESM is supported on Node >= 22.12.
       basicAuth = require('basic-auth');
 
 
@@ -52,7 +53,9 @@ global.routeAuth = function (req, res, next) {
     return res.status(401).send();
   };
 
-  var user = basicAuth(req);
+  // basic-auth 3 parses a header string and throws on a non-string, so a
+  // missing Authorization header has to become ''.
+  var user = basicAuth.parse(req.headers.authorization || '');
 
   if (!user || !user.name || !user.pass) {
     return unauthorized(res);
