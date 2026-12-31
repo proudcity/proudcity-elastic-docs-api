@@ -5,7 +5,44 @@ const { fetchAttachment } = require('./attachmentFetch');
 
 const name = 'proudElastic';
 
-const rsmq = new RedisSMQ( {host: config.redis, port: config.redisport, ns: name} );
+// PCD463: reconnect to Redis forever instead of giving up after the redis
+// client's default 1 hour retry budget (connect_timeout). A retry_strategy
+// alone isn't enough, because the connect_timeout check still runs when it
+// returns a number. connect_timeout is also used as the per-attempt socket
+// timeout, and Node clamps timers above 2^31-1 ms to 1 ms, so Infinity would
+// make every connect time out at once. 2147483647 (about 24.8 days) is the
+// largest safe value.
+const REDIS_CONNECT_TIMEOUT_MS = 2147483647;
+
+// Back off 0.5s per attempt, capped at 5s.
+function redisRetryStrategy({ attempt }) {
+  return Math.min(attempt * 500, 5000);
+}
+
+const rsmq = new RedisSMQ( {
+  host: config.redis,
+  port: config.redisport,
+  ns: name,
+  retry_strategy: redisRetryStrategy,
+  connect_timeout: REDIS_CONNECT_TIMEOUT_MS,
+} );
+
+// Backstop: if the client ends anyway, exit so Kubernetes restarts the pod
+// (same choice app.js makes for uncaught exceptions).
+rsmq.redis.on('error', (err) => {
+  if (err && err.code === 'CONNECTION_BROKEN') {
+    console.error('Redis client gave up; exiting so Kubernetes restarts the pod');
+    process.exit(1);
+  }
+});
+
+// Sends whose sendMessage() promise hasn't settled. A send that timed out
+// (503) still sits in the redis offline queue holding its payload, so this
+// counts the underlying promise, not the timeout race.
+const MAX_INFLIGHT_SENDS = 20;
+let inflightSends = 0;
+
+const HEALTH_TIMEOUT_MS = 1000;
 
 const delay = 5;
 
@@ -59,6 +96,16 @@ function withTimeout(promise, ms) {
     timer = setTimeout(() => reject(new Error(`Redis timeout after ${ms}ms`)), ms);
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Resolves if Redis answers PING within HEALTH_TIMEOUT_MS. Touches nothing
+ * else (no Elasticsearch, no caller data).
+ */
+function healthCheck() {
+  return withTimeout(new Promise((resolve, reject) => {
+    rsmq.redis.ping((err, reply) => (err ? reject(err) : resolve(reply)));
+  }), HEALTH_TIMEOUT_MS);
 }
 
 /**
@@ -441,8 +488,18 @@ const handleRequest = (req, res) => {
     return res.status(400).send();
   }
 
+  if (inflightSends >= MAX_INFLIGHT_SENDS) {
+    console.log('Queue backlog full; rejecting ' + sanitizeForLog(payload.path));
+    return res.status(503).send();
+  }
+
   // Send message
-  withTimeout(sendMessage(payload), config.redisTimeoutMs).then(() => {
+  const queued = sendMessage(payload);
+  inflightSends++;
+  const settled = () => { inflightSends--; };
+  queued.then(settled, settled);
+
+  withTimeout(queued, config.redisTimeoutMs).then(() => {
     res.send();
   }).catch((error) => {
     console.log(`Failed to queue ${sanitizeForLog(payload.path)}: ${sanitizeForLog(String(error && error.message || error))}`);
@@ -450,6 +507,9 @@ const handleRequest = (req, res) => {
   });
 }
 
-handleRequest._internal = { rsmq, createRedisQ, sendMessage, withTimeout, redactUrlForLog, sanitizeForLog };
+handleRequest._internal = {
+  rsmq, createRedisQ, sendMessage, withTimeout, redactUrlForLog, sanitizeForLog,
+  redisRetryStrategy, REDIS_CONNECT_TIMEOUT_MS, MAX_INFLIGHT_SENDS, healthCheck,
+};
 
 module.exports = handleRequest

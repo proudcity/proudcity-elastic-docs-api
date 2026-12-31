@@ -84,6 +84,26 @@ if (require.main === module) {
 
 const indexAttach = require('./indexAttach');
 
+// PCD463: unauthenticated probe endpoint. It only pings Redis, never touches
+// Elasticsearch or caller data, and never echoes error text. Only state
+// changes are logged so kubelet probes don't flood the log.
+let healthy = true;
+app.get('/healthz', function(req, res) {
+  indexAttach._internal.healthCheck().then(() => {
+    if (!healthy) {
+      healthy = true;
+      console.log('Health check recovered: redis reachable');
+    }
+    res.send('ok');
+  }).catch((err) => {
+    if (healthy) {
+      healthy = false;
+      console.log('Health check failing: ' + String(err && err.message || err).slice(0, 120).replace(/[\x00-\x1f\x7f]/g, '?'));
+    }
+    res.status(503).send('redis unavailable');
+  });
+});
+
 // PCD269: auth-required attachment indexing. The previous unauthenticated
 // /send-attachments route was removed in phase E.2 after the soak window
 // confirmed every active caller had migrated.
