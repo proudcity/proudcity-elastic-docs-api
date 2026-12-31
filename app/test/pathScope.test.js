@@ -14,7 +14,7 @@ const unhandled = [];
 process.on('unhandledRejection', (reason) => unhandled.push(reason));
 
 const app = require('../app');
-const { rsmq } = require('../indexAttach')._internal;
+const { rsmq, MAX_ATTACHMENTS } = require('../indexAttach')._internal;
 
 const AUTH = 'Basic ' + Buffer.from('tester:secret').toString('base64');
 const ATTACHMENTS = ['https://storage.googleapis.com/proudcity/a.pdf'];
@@ -55,6 +55,11 @@ test('path and indexedPath must agree (PCD435)', async (t) => {
     assert.strictEqual(await post(port, valid()), 200);
   });
 
+  await t.test('exactly MAX_ATTACHMENTS returns 200', async () => {
+    const list = Array.from({ length: MAX_ATTACHMENTS }, () => ATTACHMENTS[0]);
+    assert.strictEqual(await post(port, valid({ post: { ID: 5, attachments: list } })), 200);
+  });
+
   await t.test('string post.ID returns 200', async () => {
     assert.strictEqual(await post(port, valid({ post: { ID: '5', attachments: ATTACHMENTS } })), 200);
   });
@@ -67,6 +72,12 @@ test('path and indexedPath must agree (PCD435)', async (t) => {
     'missing post.ID': { post: { attachments: ATTACHMENTS } },
     'post.ID with trailing characters': { post: { ID: '5\r\nx', attachments: ATTACHMENTS } },
     'post.ID as an array': { post: { ID: [5], attachments: ATTACHMENTS } },
+    'attachments as an object with a huge length': { post: { ID: 5, attachments: { length: 10000000 } } },
+    'attachments as a string': { post: { ID: 5, attachments: 'https://storage.googleapis.com/proudcity/a.pdf' } },
+    'non-string attachment element': { post: { ID: 5, attachments: [ATTACHMENTS[0], { x: 1 }] } },
+    'too many attachments': { post: { ID: 5, attachments: Array.from({ length: MAX_ATTACHMENTS + 1 }, () => ATTACHMENTS[0]) } },
+    'empty attachments': { post: { ID: 5, attachments: [] } },
+    'missing attachments': { post: { ID: 5 } },
     'indexedPath with trailing slash': { indexedPath: 'beta/_doc/5/' },
     'indexedPath with a query': { indexedPath: 'beta/_doc/5?pipeline=beta-attachment' },
     'indexedPath not a string': { indexedPath: ['beta/_doc/5'] },

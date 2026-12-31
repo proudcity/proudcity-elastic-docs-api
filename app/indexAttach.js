@@ -472,6 +472,10 @@ function sendMessage(json) {
 const PATH_REGEX = /^[a-z0-9][a-z0-9_-]{0,62}\/_doc\/\d+\?pipeline=[a-z0-9][a-z0-9_-]{0,62}-attachment$/;
 const INDEXED_PATH_REGEX = /^([a-z0-9][a-z0-9_-]{0,62})\/_doc\/(\d+)$/;
 
+// Most posts carry a handful of attachments; cap the list so a caller can't
+// make one task fetch an unbounded number of files (#322/#323).
+const MAX_ATTACHMENTS = 50;
+
 // Truncate + strip control chars so a rejected value can't poison the log line.
 function sanitizeForLog(value, max = 120) {
   if (typeof value !== 'string') {
@@ -509,6 +513,13 @@ const handleRequest = (req, res) => {
   let payload = req.body;
   if (!payload || !payload.path || !payload.post || !payload.post.attachments || !payload.post.attachments.length) {
     console.log('Insufficient data to index: ' + sanitizeForLog(payload && payload.path));
+    return res.status(400).send();
+  }
+
+  const attachments = payload.post.attachments;
+  if (!Array.isArray(attachments) || attachments.length > MAX_ATTACHMENTS
+      || !attachments.every((a) => typeof a === 'string')) {
+    console.log('Rejected payload.post.attachments: ' + sanitizeForLog(payload.path));
     return res.status(400).send();
   }
 
@@ -552,7 +563,7 @@ const handleRequest = (req, res) => {
 
 handleRequest._internal = {
   rsmq, createRedisQ, sendMessage, withTimeout, redactUrlForLog, sanitizeForLog,
-  buildRedisOptions, logRedisError, redisRetryStrategy, REDIS_CONNECT_TIMEOUT_MS, MAX_INFLIGHT_SENDS, healthCheck,
+  buildRedisOptions, logRedisError, MAX_ATTACHMENTS, redisRetryStrategy, REDIS_CONNECT_TIMEOUT_MS, MAX_INFLIGHT_SENDS, healthCheck,
 };
 
 module.exports = handleRequest
