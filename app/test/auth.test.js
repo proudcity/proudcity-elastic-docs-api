@@ -46,3 +46,35 @@ test('wrong credentials return 401, including wrong lengths (#328)', async (t) =
   assert.strictEqual(await status(port, basic('nocolon')), 401);
   assert.strictEqual(await status(port, basic('tester:secret')), 400, 'right credentials reach the handler');
 });
+
+test('body-parser errors keep their status, with no body and NODE_ENV unset', async (t) => {
+  delete process.env.NODE_ENV;
+  const server = http.createServer(app);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+  t.after(() => server.close());
+
+  const send = (body, type) => new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: '/send-attachments-auth', method: 'POST',
+      headers: { 'content-type': type, 'content-length': Buffer.byteLength(body), authorization: basic('tester:secret') } },
+    (res) => {
+      let text = '';
+      res.on('data', (c) => { text += c; });
+      res.on('end', () => resolve({ status: res.statusCode, text }));
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+
+  const malformed = await send('{not json', 'application/json');
+  assert.strictEqual(malformed.status, 400);
+  assert.strictEqual(malformed.text, '');
+
+  // Only JSON bodies are parsed: a urlencoded body reaches the handler empty.
+  const log = console.log;
+  console.log = () => {};
+  let form;
+  try { form = await send('path=x', 'application/x-www-form-urlencoded'); } finally { console.log = log; }
+  assert.strictEqual(form.status, 400);
+  assert.strictEqual(form.text, '');
+});

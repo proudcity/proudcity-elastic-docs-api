@@ -72,7 +72,8 @@ global.routeAuth = function (req, res, next) {
 };
 
 // No CORS middleware: the only callers are WordPress backends, server to server (#330).
-app.use(bodyParser.urlencoded({ extended: true })); // for parsing application/x-www-form-urlencoded
+// No global body parser either: the only caller sends application/json, which
+// is parsed on the one route that needs it, after auth.
 
 // Test home route
 app.get('/', function(req, res) {
@@ -83,6 +84,15 @@ app.get('/', function(req, res) {
 if (require.main === module) {
   const httpServer = http.createServer(app);
   httpServer.listen(config.port);
+
+  // Node is PID 1 in the distroless image, so SIGTERM has no default handler
+  // and the pod would wait out the whole grace period. Close and exit.
+  process.on('SIGTERM', () => {
+    console.log('SIGTERM received; shutting down');
+    setTimeout(() => process.exit(0), 5000).unref();
+    httpServer.close(() => process.exit(0));
+    httpServer.closeIdleConnections();
+  });
 }
 
 const indexAttach = require('./indexAttach');
@@ -113,5 +123,12 @@ app.get('/healthz', function(req, res) {
 // The JSON parser sits after routeAuth so unauthenticated callers can't make
 // the pod buffer a large body (PCD434).
 app.post('/send-attachments-auth', routeAuth, bodyParser.json({ limit: config.maxJsonBody }), indexAttach);
+
+// Final error handler: keep the status of errors raised by body-parser (400,
+// 413, ...) and send no body, so no message or stack ever leaves the pod,
+// whatever NODE_ENV is.
+app.use((err, req, res, next) => {
+  res.status(err.status || err.statusCode || 500).end();
+});
 
 module.exports = app;
