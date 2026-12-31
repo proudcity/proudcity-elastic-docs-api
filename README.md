@@ -35,6 +35,10 @@ the `ep_documents_pipeline_id` filter to a different pipeline name would be
 rejected, so it needs this check updated first. Per-tenant credentials are
 still open on #435.
 
+Only JSON bodies (`Content-Type: application/json`) are accepted, and `post.attachments`
+must be a list of at most 50 strings; anything else gets a 400. Errors send
+no body.
+
 Logged attachment URLs show origin and path only; userinfo and query strings
 are dropped (PCD436). Responses carry no `X-Powered-By` header (PCD439).
 
@@ -115,13 +119,18 @@ file in the repo, and nothing deploys automatically, even on `master`.
 Pushing a work branch builds a testable image without touching production.
 Deploy by digest, not by tag: a branch build and the later master push both
 tag the same SHA, so `:<sha>` can resolve to different digests on different
-nodes. Take the digest of the master build from `gcloud builds list` and roll
-it out in the `elasticsearch` namespace:
+nodes. Take the digest of the master build from `gcloud builds list`, put it in
+the manifest and apply the manifest, so template changes (image and probes)
+ship in one rollout:
 
 ```sh
-kubectl -n elasticsearch set image deploy/docsapi docsapi=gcr.io/proudcity-1184/github.com/proudcity/proudcity-elastic-docs-api@sha256:<digest>
+kubectl apply -f proudcity-kubernetes/elasticsearch/node-deployment.yml
 kubectl -n elasticsearch rollout status deploy/docsapi
 ```
+
+Roll back with `kubectl -n elasticsearch rollout undo deploy/docsapi`, never
+`set image`. The probes need `/healthz`, which older images lack, so reverting
+only the image would leave pods unready and restarting.
 
 Confirm the build succeeded first with:
 
