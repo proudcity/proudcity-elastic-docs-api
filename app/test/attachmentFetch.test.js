@@ -213,3 +213,9 @@ test('online: PCD427 parity PDF downloads', { skip: !process.env.DOCSAPI_ONLINE_
   assert.ok(res.ok, `status ${res.status}`);
   await res.body.cancel();
 });
+
+test('PoC URLs from #322 are rejected', () => {
+  const f = blockedFetcher();
+  assertBlocked(() => f.validateAttachmentUrl('http://169.254.169.254/'), /blocked address|not allowlisted/);
+  assertBlocked(() => f.validateAttachmentUrl('http://elasticsearch:9200/_cat/indices'), /not allowlisted/);
+});
