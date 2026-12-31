@@ -329,7 +329,7 @@ function getElastic(path) {
       return res.json();
     }
     return res.text().then((body) => {
-      console.log('Elasticsearch error body: ' + sanitizeForLog(body, 500));
+      console.log('Elasticsearch error: ' + describeElasticError(body));
       throw new Error('Failed getting from elastic');
     });
   });
@@ -352,7 +352,7 @@ function sendElastic(path, post) {
       return;
     }
     return res.text().then((body) => {
-      console.log('Elasticsearch error body: ' + sanitizeForLog(body, 500));
+      console.log('Elasticsearch error: ' + describeElasticError(body));
       throw new Error('Failed sending to elastic');
     });
   });
@@ -476,12 +476,32 @@ const INDEXED_PATH_REGEX = /^([a-z0-9][a-z0-9_-]{0,62})\/_doc\/(\d+)$/;
 // make one task fetch an unbounded number of files (#322/#323).
 const MAX_ATTACHMENTS = 50;
 
-// Truncate + strip control chars so a rejected value can't poison the log line.
+// Truncate + strip control chars (C0, C1, line/paragraph separators, bidi
+// overrides) so a rejected value can't poison the log line.
 function sanitizeForLog(value, max = 120) {
   if (typeof value !== 'string') {
     return '[non-string]';
   }
-  return value.replace(/[\x00-\x1f\x7f]/g, '?').slice(0, max);
+  return value.replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, '?').slice(0, max);
+}
+
+// Anything that doesn't parse as http(s) is not echoed at all, since we can't
+// tell which part is a credential.
+// Elasticsearch error bodies can echo caller field values, so log only the
+// error type and reason, with query strings stripped. Unparseable bodies are
+// stripped, sanitized and capped.
+function describeElasticError(body) {
+  const strip = (text) => String(text).replace(/\?[^\s"']*/g, '');
+  try {
+    const parsed = JSON.parse(body);
+    const error = parsed && parsed.error;
+    if (error && typeof error === 'object') {
+      return sanitizeForLog(strip(`${error.type}: ${error.reason}`), 500);
+    }
+  } catch (e) {
+    // fall through to the raw form
+  }
+  return sanitizeForLog(strip(body), 500);
 }
 
 // Logs a caller-supplied URL as origin + path only. Userinfo, query string and
@@ -496,14 +516,12 @@ function redactUrlForLog(value) {
   try {
     url = new URL(value);
   } catch (e) {
-    url = null;
+    return '[unparseable url]';
   }
-  if (url) {
-    return sanitizeForLog(url.origin + url.pathname + (url.search ? '?…' : ''));
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    return '[unparseable url]';
   }
-  const marker = /[?#]/.test(value) ? '?…' : '';
-  const stripped = value.split(/[?#]/)[0].replace(/\/\/[^/]*@/, '//');
-  return sanitizeForLog(stripped + marker);
+  return sanitizeForLog(url.origin + url.pathname + (url.search ? '?\u2026' : ''));
 }
 
 /**
@@ -563,7 +581,7 @@ const handleRequest = (req, res) => {
 
 handleRequest._internal = {
   rsmq, createRedisQ, sendMessage, withTimeout, redactUrlForLog, sanitizeForLog,
-  buildRedisOptions, logRedisError, MAX_ATTACHMENTS, redisRetryStrategy, REDIS_CONNECT_TIMEOUT_MS, MAX_INFLIGHT_SENDS, healthCheck,
+  buildRedisOptions, logRedisError, MAX_ATTACHMENTS, describeElasticError, redisRetryStrategy, REDIS_CONNECT_TIMEOUT_MS, MAX_INFLIGHT_SENDS, healthCheck,
 };
 
 module.exports = handleRequest

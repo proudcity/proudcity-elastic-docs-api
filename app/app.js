@@ -101,7 +101,7 @@ app.get('/healthz', function(req, res) {
   }).catch((err) => {
     if (healthy) {
       healthy = false;
-      console.log('Health check failing: ' + String(err && err.message || err).slice(0, 120).replace(/[\x00-\x1f\x7f]/g, '?'));
+      console.log('Health check failing: ' + indexAttach._internal.sanitizeForLog(String(err && err.message || err)));
     }
     res.status(503).send('redis unavailable');
   });

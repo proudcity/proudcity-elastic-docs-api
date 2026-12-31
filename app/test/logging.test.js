@@ -11,7 +11,7 @@ const assert = require('node:assert');
 const http = require('node:http');
 
 const app = require('../app');
-const { redactUrlForLog, sanitizeForLog } = require('../indexAttach')._internal;
+const { redactUrlForLog, sanitizeForLog, describeElasticError } = require('../indexAttach')._internal;
 
 const AUTH = 'Basic ' + Buffer.from('tester:secret').toString('base64');
 
@@ -36,6 +36,31 @@ test('redactUrlForLog handles unparseable values without CR/LF or the query', ()
 
 test('redactUrlForLog strips userinfo from unparseable values', () => {
   assert.ok(!redactUrlForLog('//user:pass@[bad host/x').includes('pass'));
+});
+
+test('redactUrlForLog echoes nothing for non-http(s) or unparseable URLs', () => {
+  assert.strictEqual(redactUrlForLog('user:secret@storage.googleapis.com/x?sig=1'), '[unparseable url]');
+  assert.strictEqual(redactUrlForLog('http://u:pa/ss@[bad/x'), '[unparseable url]');
+  assert.strictEqual(redactUrlForLog('ftp://u:p@host/x'), '[unparseable url]');
+  assert.strictEqual(redactUrlForLog('not a url\r\nFAKE LINE?secret=1'), '[unparseable url]');
+});
+
+test('sanitizeForLog strips C1 and bidi characters', () => {
+  const out = sanitizeForLog('a\u009bb\u202ec\u2066d\u2028e\u007ff');
+  assert.strictEqual(out, 'a?b?c?d?e?f');
+});
+
+test('describeElasticError logs only type and reason, without query strings', () => {
+  const body = JSON.stringify({ error: { type: 'mapper_parsing_exception', reason: 'bad value https://h/x?sig=SECRET here', root_cause: [{ x: 'LEAK' }] }, status: 400 });
+  const out = describeElasticError(body);
+  assert.ok(out.includes('mapper_parsing_exception'));
+  assert.ok(!out.includes('SECRET') && !out.includes('LEAK'));
+});
+
+test('describeElasticError sanitizes, strips and caps unparseable bodies', () => {
+  const out = describeElasticError('plain\r\nFAKE https://h/x?sig=SECRET ' + 'z'.repeat(2000));
+  assert.ok(!/[\r\n]/.test(out) && !out.includes('SECRET'));
+  assert.ok(out.length <= 500);
 });
 
 test('redactUrlForLog rejects non-strings', () => {
