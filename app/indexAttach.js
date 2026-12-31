@@ -373,8 +373,14 @@ function sendMessage(json) {
 //   payload.path        = "<index>/_doc/<id>?pipeline=<index>-attachment"
 //   payload.indexedPath = "<index>/_doc/<id>"
 // Index names are lowercase slugs like "san-rafael-ca".
+//
+// PCD435: the two paths must also agree with each other and with post.ID.
+// indexedPath is read and path is written, so letting them name different
+// indexes would copy one tenant's attachments into another's document. This
+// assumes the default pipeline name (<index>-attachment); a caller that sets
+// the ep_documents_pipeline_id filter would be rejected here.
 const PATH_REGEX = /^[a-z0-9][a-z0-9_-]{0,62}\/_doc\/\d+\?pipeline=[a-z0-9][a-z0-9_-]{0,62}-attachment$/;
-const INDEXED_PATH_REGEX = /^[a-z0-9][a-z0-9_-]{0,62}\/_doc\/\d+$/;
+const INDEXED_PATH_REGEX = /^([a-z0-9][a-z0-9_-]{0,62})\/_doc\/(\d+)$/;
 
 // Truncate + strip control chars so a rejected value can't poison the log line.
 function sanitizeForLog(value, max = 120) {
@@ -421,8 +427,17 @@ const handleRequest = (req, res) => {
     return res.status(400).send();
   }
 
-  if (!payload.indexedPath || !INDEXED_PATH_REGEX.test(payload.indexedPath)) {
+  const indexedMatch = typeof payload.indexedPath === 'string' && INDEXED_PATH_REGEX.exec(payload.indexedPath);
+  if (!indexedMatch) {
     console.log('Rejected payload.indexedPath shape: ' + sanitizeForLog(payload.indexedPath));
+    return res.status(400).send();
+  }
+
+  const [, index, id] = indexedMatch;
+  if (payload.path !== `${payload.indexedPath}?pipeline=${index}-attachment`
+      || !['number', 'string'].includes(typeof payload.post.ID)
+      || String(payload.post.ID) !== id) {
+    console.log(`Rejected path/indexedPath mismatch: ${sanitizeForLog(payload.path)} vs ${sanitizeForLog(payload.indexedPath)}`);
     return res.status(400).send();
   }
 
