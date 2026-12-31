@@ -80,6 +80,8 @@ const HEALTH_TIMEOUT_MS = 1000;
 const delay = 5;
 
 let processing = false;
+// Set on SIGTERM so the worker finishes its current job but pops no more.
+let draining = false;
 
 /**
  * Build Redis Queue
@@ -139,8 +141,11 @@ let pendingPing = null;
 function healthCheck() {
   // While disconnected, a PING would sit in the offline queue, so every probe
   // during an outage would add one. Fail fast instead.
-  if (!rsmq.redis.connected) {
-    return Promise.reject(new Error('redis not connected'));
+  // `ready`, not `connected`: redis 3 sets connected as soon as the socket
+  // opens, but commands still go to the offline queue until the ready check
+  // (and AUTH) pass. A wrong password can hold that state indefinitely.
+  if (!rsmq.redis.ready) {
+    return Promise.reject(new Error('redis not ready'));
   }
   // Concurrent probes share one PING.
   if (!pendingPing) {
@@ -395,7 +400,7 @@ function postToElastic(message) {
  * Run down the queue
  */
 function nextInQueue() {
-  if (!processing) {
+  if (!processing && !draining) {
     processing = true;
     rsmq.popMessage({ qname: name }, function (err, message) {
       if ( err ){
@@ -579,8 +584,26 @@ const handleRequest = (req, res) => {
   });
 }
 
+/**
+ * Graceful shutdown: stop popping new jobs and resolve once the job in
+ * progress (popMessage already removed it from Redis) has finished, or after
+ * maxWaitMs, whichever comes first. Resolves true if the worker went idle.
+ */
+function drainWorker(maxWaitMs) {
+  draining = true;
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const check = () => {
+      if (!processing) return resolve(true);
+      if (Date.now() - started >= maxWaitMs) return resolve(false);
+      setTimeout(check, 100);
+    };
+    check();
+  });
+}
+
 handleRequest._internal = {
-  rsmq, createRedisQ, sendMessage, withTimeout, redactUrlForLog, sanitizeForLog,
+  rsmq, drainWorker, createRedisQ, sendMessage, withTimeout, redactUrlForLog, sanitizeForLog,
   buildRedisOptions, logRedisError, MAX_ATTACHMENTS, describeElasticError, redisRetryStrategy, REDIS_CONNECT_TIMEOUT_MS, MAX_INFLIGHT_SENDS, healthCheck,
 };
 

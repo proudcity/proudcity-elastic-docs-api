@@ -78,12 +78,12 @@ test('/healthz and the backlog cap', async (t) => {
   t.after(() => server.close());
 
   const origPing = rsmq.redis.ping;
-  const origConnected = Object.getOwnPropertyDescriptor(rsmq.redis, 'connected');
-  const setConnected = (value) => Object.defineProperty(rsmq.redis, 'connected', { get: () => value, set: () => {}, configurable: true });
-  setConnected(true);
+  const origReady = Object.getOwnPropertyDescriptor(rsmq.redis, 'ready');
+  const setReady = (value) => Object.defineProperty(rsmq.redis, 'ready', { get: () => value, set: () => {}, configurable: true });
+  setReady(true);
   t.after(() => {
     rsmq.redis.ping = origPing;
-    if (origConnected) Object.defineProperty(rsmq.redis, 'connected', origConnected); else delete rsmq.redis.connected;
+    if (origReady) Object.defineProperty(rsmq.redis, 'ready', origReady); else delete rsmq.redis.connected;
   });
 
   await t.test('200 ok when redis answers, no auth, no X-Powered-By', async () => {
@@ -116,10 +116,10 @@ test('/healthz and the backlog cap', async (t) => {
   await t.test('503 without queueing a PING when redis is not connected', async () => {
     let pings = 0;
     rsmq.redis.ping = () => { pings++; };
-    setConnected(false);
+    setReady(false);
     const unquiet = quiet();
     let res;
-    try { res = await request(port, { path: '/healthz', method: 'GET' }); } finally { unquiet(); setConnected(true); }
+    try { res = await request(port, { path: '/healthz', method: 'GET' }); } finally { unquiet(); setReady(true); }
     assert.strictEqual(res.status, 503);
     assert.strictEqual(pings, 0);
   });
@@ -173,4 +173,11 @@ test('/healthz and the backlog cap', async (t) => {
     await new Promise((r) => setImmediate(r));
     assert.deepStrictEqual(unhandled, []);
   });
+});
+
+test('drainWorker resolves immediately when the worker is idle', async () => {
+  const { drainWorker } = require('../indexAttach')._internal;
+  const started = Date.now();
+  assert.strictEqual(await drainWorker(1000), true);
+  assert.ok(Date.now() - started < 500);
 });

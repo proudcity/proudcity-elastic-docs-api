@@ -87,11 +87,21 @@ if (require.main === module) {
 
   // Node is PID 1 in the distroless image, so SIGTERM has no default handler
   // and the pod would wait out the whole grace period. Close and exit.
+  // popMessage removes a job from Redis before the work starts, so wait for
+  // the job in progress to finish (capped under the 30s
+  // terminationGracePeriodSeconds) instead of dropping it.
+  const SHUTDOWN_MAX_WAIT_MS = 25000;
   process.on('SIGTERM', () => {
-    console.log('SIGTERM received; shutting down');
-    setTimeout(() => process.exit(0), 5000).unref();
-    httpServer.close(() => process.exit(0));
+    console.log('SIGTERM received; finishing current job and shutting down');
+    setTimeout(() => process.exit(0), SHUTDOWN_MAX_WAIT_MS + 2000).unref();
+    httpServer.close();
     httpServer.closeIdleConnections();
+    require('./indexAttach')._internal.drainWorker(SHUTDOWN_MAX_WAIT_MS).then((idle) => {
+      if (!idle) {
+        console.log('Shutdown wait expired with a job still in progress');
+      }
+      process.exit(0);
+    });
   });
 }
 
