@@ -172,29 +172,29 @@ function attachEncodedDocs(task, indexed) {
         // Already have this doc?
         const indexedData = getIndexedData(attachment);
         if (indexedData) {
-          console.log('Doc already exists in elastic: ' + sanitizeForLog(attachment));
+          console.log('Doc already exists in elastic: ' + redactUrlForLog(attachment));
           attachments[index] = indexedData;
           return runSequential(index + 1);
         }
 
         if (budgetRemaining <= 0) {
-          console.log(`Dropping attachment ${sanitizeForLog(attachment)}: per-task download budget exhausted`);
+          console.log(`Dropping attachment ${redactUrlForLog(attachment)}: per-task download budget exhausted`);
           attachments[index] = null;
           return runSequential(index + 1);
         }
 
         // Get encoded
-        console.log('Fetching and encoding: ' + sanitizeForLog(attachment));
+        console.log('Fetching and encoding: ' + redactUrlForLog(attachment));
         return getEncodedDoc(attachment)
           .then(({ encoded, bytes }) => {
-            console.log('Encode success: ' + sanitizeForLog(attachment));
+            console.log('Encode success: ' + redactUrlForLog(attachment));
             attachments[index] = { file: attachment, data: encoded };
             // Set flag
             newAttachment = true;
             budgetRemaining -= bytes;
           })
           .catch((error) => {
-            console.log(`Dropping attachment ${sanitizeForLog(attachment)}: ${sanitizeForLog(String(error && error.message || error))}`);
+            console.log(`Dropping attachment ${redactUrlForLog(attachment)}: ${sanitizeForLog(String(error && error.message || error))}`);
             attachments[index] = null;
           })
           .then(() => runSequential(index + 1));
@@ -216,7 +216,7 @@ function attachEncodedDocs(task, indexed) {
           resolve(task.post);
         })
         .catch((error) => {
-          console.log(error);
+          console.log(sanitizeForLog(String(error && error.message || error)));
           reject(error.message);
         });
     } else {
@@ -239,7 +239,7 @@ function getElastic(path) {
       return res.json();
     }
     return res.text().then((body) => {
-      console.log(body);
+      console.log('Elasticsearch error body: ' + sanitizeForLog(body, 500));
       throw new Error('Failed getting from elastic');
     });
   });
@@ -250,7 +250,7 @@ function getElastic(path) {
  */
 function sendElastic(path, post) {
   const url = `${config.elasticsearch}:9200/${path}`;
-  console.log(`Attemping to index post ID: ${post.ID}, to url: ${url}`);
+  console.log(`Attemping to index post ID: ${sanitizeForLog(String(post.ID))}, to url: ${url}`);
 
   return fetch(url, {
     method: 'PUT',
@@ -262,7 +262,7 @@ function sendElastic(path, post) {
       return;
     }
     return res.text().then((body) => {
-      console.log(body);
+      console.log('Elasticsearch error body: ' + sanitizeForLog(body, 500));
       throw new Error('Failed sending to elastic');
     });
   });
@@ -276,7 +276,7 @@ function postToElastic(message) {
   console.log('Post to elastic beginning');
 
   const erroring = (reason) => {
-    console.log('Post failed: ' + reason);
+    console.log('Post failed: ' + sanitizeForLog(String(reason)));
     processing = false;
     nextInQueue();
   }
@@ -285,7 +285,7 @@ function postToElastic(message) {
   try {
     task = JSON.parse(message.message);
   } catch(e) {
-    console.log(e);
+    console.log(sanitizeForLog(String(e && e.message || e)));
     return erroring('Initial parse failed');
   }
 
@@ -293,7 +293,7 @@ function postToElastic(message) {
   getIndexedDoc(task).then((indexed) => {
     attachEncodedDocs(task, indexed).then((post) => {
       sendElastic(task.path, post).then(() => {
-        console.log(`Success post ID: ${post.ID}, to path: ${task.path}`);
+        console.log(`Success post ID: ${sanitizeForLog(String(post.ID))}, to path: ${sanitizeForLog(String(task.path))}`);
         processing = false;
         nextInQueue();
       }).catch(erroring);
@@ -377,11 +377,33 @@ const PATH_REGEX = /^[a-z0-9][a-z0-9_-]{0,62}\/_doc\/\d+\?pipeline=[a-z0-9][a-z0
 const INDEXED_PATH_REGEX = /^[a-z0-9][a-z0-9_-]{0,62}\/_doc\/\d+$/;
 
 // Truncate + strip control chars so a rejected value can't poison the log line.
-function sanitizeForLog(value) {
+function sanitizeForLog(value, max = 120) {
   if (typeof value !== 'string') {
     return '[non-string]';
   }
-  return value.replace(/[\x00-\x1f\x7f]/g, '?').slice(0, 120);
+  return value.replace(/[\x00-\x1f\x7f]/g, '?').slice(0, max);
+}
+
+// Logs a caller-supplied URL as origin + path only. Userinfo, query string and
+// fragment are dropped entirely: a signed URL's query is the secret part, and
+// the path alone identifies the file (PCD436). A "?..." marker shows a query
+// existed.
+function redactUrlForLog(value) {
+  if (typeof value !== 'string') {
+    return '[non-string]';
+  }
+  let url;
+  try {
+    url = new URL(value);
+  } catch (e) {
+    url = null;
+  }
+  if (url) {
+    return sanitizeForLog(url.origin + url.pathname + (url.search ? '?…' : ''));
+  }
+  const marker = /[?#]/.test(value) ? '?…' : '';
+  const stripped = value.split(/[?#]/)[0].replace(/\/\/[^/]*@/, '//');
+  return sanitizeForLog(stripped + marker);
 }
 
 /**
@@ -413,6 +435,6 @@ const handleRequest = (req, res) => {
   });
 }
 
-handleRequest._internal = { rsmq, createRedisQ, sendMessage, withTimeout };
+handleRequest._internal = { rsmq, createRedisQ, sendMessage, withTimeout, redactUrlForLog, sanitizeForLog };
 
 module.exports = handleRequest
