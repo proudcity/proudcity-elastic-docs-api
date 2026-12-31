@@ -78,7 +78,13 @@ test('/healthz and the backlog cap', async (t) => {
   t.after(() => server.close());
 
   const origPing = rsmq.redis.ping;
-  t.after(() => { rsmq.redis.ping = origPing; });
+  const origConnected = Object.getOwnPropertyDescriptor(rsmq.redis, 'connected');
+  const setConnected = (value) => Object.defineProperty(rsmq.redis, 'connected', { get: () => value, set: () => {}, configurable: true });
+  setConnected(true);
+  t.after(() => {
+    rsmq.redis.ping = origPing;
+    if (origConnected) Object.defineProperty(rsmq.redis, 'connected', origConnected); else delete rsmq.redis.connected;
+  });
 
   await t.test('200 ok when redis answers, no auth, no X-Powered-By', async () => {
     rsmq.redis.ping = (cb) => cb(null, 'PONG');
@@ -105,6 +111,27 @@ test('/healthz and the backlog cap', async (t) => {
     try { res = await request(port, { path: '/healthz', method: 'GET' }); } finally { unquiet(); }
     assert.strictEqual(res.status, 503);
     assert.ok(Date.now() - start < 1500, `took ${Date.now() - start}ms`);
+  });
+
+  await t.test('503 without queueing a PING when redis is not connected', async () => {
+    let pings = 0;
+    rsmq.redis.ping = () => { pings++; };
+    setConnected(false);
+    const unquiet = quiet();
+    let res;
+    try { res = await request(port, { path: '/healthz', method: 'GET' }); } finally { unquiet(); setConnected(true); }
+    assert.strictEqual(res.status, 503);
+    assert.strictEqual(pings, 0);
+  });
+
+  await t.test('concurrent probes share one PING', async () => {
+    let pings = 0;
+    rsmq.redis.ping = (cb) => { pings++; setTimeout(() => cb(null, 'PONG'), 50); };
+    const results = await Promise.all(Array.from({ length: 5 }, () => request(port, { path: '/healthz', method: 'GET' })));
+    assert.ok(results.every((r) => r.status === 200));
+    assert.strictEqual(pings, 1);
+    rsmq.redis.ping = (cb) => cb(null, 'PONG');
+    assert.strictEqual((await request(port, { path: '/healthz', method: 'GET' })).status, 200);
   });
 
   await t.test('backlog cap answers 503 at once, then recovers', async () => {

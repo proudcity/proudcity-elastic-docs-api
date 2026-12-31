@@ -135,10 +135,20 @@ function withTimeout(promise, ms) {
  * Resolves if Redis answers PING within HEALTH_TIMEOUT_MS. Touches nothing
  * else (no Elasticsearch, no caller data).
  */
+let pendingPing = null;
 function healthCheck() {
-  return withTimeout(new Promise((resolve, reject) => {
-    rsmq.redis.ping((err, reply) => (err ? reject(err) : resolve(reply)));
-  }), HEALTH_TIMEOUT_MS);
+  // While disconnected, a PING would sit in the offline queue, so every probe
+  // during an outage would add one. Fail fast instead.
+  if (!rsmq.redis.connected) {
+    return Promise.reject(new Error('redis not connected'));
+  }
+  // Concurrent probes share one PING.
+  if (!pendingPing) {
+    pendingPing = withTimeout(new Promise((resolve, reject) => {
+      rsmq.redis.ping((err, reply) => (err ? reject(err) : resolve(reply)));
+    }), HEALTH_TIMEOUT_MS).finally(() => { pendingPing = null; });
+  }
+  return pendingPing;
 }
 
 /**
