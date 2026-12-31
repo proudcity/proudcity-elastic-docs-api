@@ -24,9 +24,7 @@ process.on('uncaughtException', (err) => {
 global.__base = __dirname + '/';
 
 const express = require('express'),
-      cors = require('cors'),
       http = require('http'),
-      https = require('https'),
       crypto = require('crypto'),
       bodyParser = require('body-parser'),
       basicAuth = require('basic-auth');
@@ -35,6 +33,9 @@ const express = require('express'),
 global.config = require(__base + 'config');
 
 const app = express();
+
+// PCD439: don't advertise the framework in an X-Powered-By header.
+app.disable('x-powered-by');
 
 // Compares two fixed-length sha256 digests instead of the raw strings, so
 // crypto.timingSafeEqual never throws on a length mismatch and a wrong-length
@@ -67,10 +68,7 @@ global.routeAuth = function (req, res, next) {
   };
 };
 
-app.use(cors({
-    'methods': ['GET', 'POST']
-}));
-
+// No CORS middleware: the only callers are WordPress backends, server to server (#330).
 app.use(bodyParser.urlencoded({ extended: true })); // for parsing application/x-www-form-urlencoded
 
 // Test home route
@@ -78,20 +76,10 @@ app.get('/', function(req, res) {
     res.send('Hello');
 });
 
-// Init http
+// Init http. TLS terminates outside the pod; the service is ClusterIP-only (PCD438).
 if (require.main === module) {
   const httpServer = http.createServer(app);
   httpServer.listen(config.port);
-
-  // Init https
-  if(process.env.SSL_KEY && process.env.SSL_CRT) {
-    const credentials = {
-      key: process.env.SSL_KEY,
-      cert: process.env.SSL_CRT
-    };
-    const httpsServer = https.createServer(credentials, app);
-    httpsServer.listen(config.https_port);
-  }
 }
 
 const indexAttach = require('./indexAttach');
